@@ -140,7 +140,8 @@
   let lastChord = '', lastChordT = -1e9;
 
   function strum(prev, p, st, batch) {
-    const hits = sweep(prev, p, velocityAt(st.hist, p), { batch });
+    // fingers swipe slower than a mouse flicks, so they reach full volume sooner
+    const hits = sweep(prev, p, velocityAt(st.hist, p), { batch, velScale: st.touch ? 1.6 : 1 });
     if (!hits.length) return;
     const now = performance.now();
     for (const h of hits) {
@@ -209,10 +210,22 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
   }
 
+  function clearAll() {
+    if (Strings.list.length && !dragging) { pushUndo(); Strings.clear(); placing = null; }
+  }
+
+  function toggleSnap() {
+    Strings.setSnap(!Strings.snap);
+    snapEl.textContent = Strings.snap ? 'snap: pentatonic' : 'snap: off (free pitch)';
+    snapEl.classList.toggle('off', !Strings.snap);
+    if (window.UI) UI.syncSnap();
+    toast(Strings.snap ? 'snap: pentatonic' : 'snap off · free pitch');
+  }
+
   window.App = {
     get W() { return W; },
     get H() { return H; },
-    sweep, pluckAt, pushUndo, toast,
+    sweep, pluckAt, pushUndo, toast, undo, clear: clearAll, toggleSnap,
     reset() { placing = null; },
   };
 
@@ -231,34 +244,70 @@
 
   function getPointer(e) {
     let st = pointers.get(e.pointerId);
-    if (!st) { st = { hist: [], tap: null }; pointers.set(e.pointerId, st); }
+    if (!st) { st = { hist: [], tap: null, touch: e.pointerType === 'touch' }; pointers.set(e.pointerId, st); }
     return st;
+  }
+
+  // ── touch ──
+  // drag = strum · tap, tap = place a string · hold then drag = draw a string
+  // with a live preview · double-tap = delete a string / ripple on empty space
+  // three-finger tap = secrets panel
+  const activeTouches = new Set();
+  let multiTap = null, lastTap = null, lastPointerType = 'mouse';
+
+  function touchDown(e, p, st) {
+    activeTouches.add(e.pointerId);
+    st.down = p;
+    if (activeTouches.size === 3) multiTap = { t: e.timeStamp };
+    if (activeTouches.size > 1) {
+      // more than one finger: nobody is tapping or holding, just strumming
+      for (const o of pointers.values()) { clearTimeout(o.press); o.press = 0; o.tap = null; }
+      if (placing && placing.touchDraw) { placing = null; cursor = null; }
+      return;
+    }
+    if (!placing && !dragging) {
+      const ep = Strings.nearestEndpoint(p, 20);
+      if (ep) { startDrag(ep, e); return; }
+    }
+    st.tap = { x: p.x, y: p.y, t: e.timeStamp };
+    clearTimeout(st.press);
+    st.press = setTimeout(() => {
+      st.tap = null; st.press = 0;
+      placing = { a: p, pointerId: e.pointerId, downPos: p, touchDraw: true };
+      cursor = p;
+      if (navigator.vibrate) navigator.vibrate(8);
+    }, 420);
+  }
+
+  function touchTap(p, e) {
+    const dbl = lastTap && e.timeStamp - lastTap.t < 320 && dist(lastTap, p) < 30;
+    if (dbl) {
+      lastTap = null;
+      placing = null;
+      const s = Strings.nearestString(p, 16);
+      if (s) { pushUndo(); Strings.remove(s); } else Extras.ripple(p);
+      return;
+    }
+    if (placing) { finishPlacing(p); lastTap = null; }
+    else {
+      placing = { a: p, pointerId: e.pointerId, downPos: p };
+      lastTap = { x: p.x, y: p.y, t: e.timeStamp };
+    }
   }
 
   canvas.addEventListener('pointerdown', e => {
     Sound.init();                       // browsers need a gesture before audio
     shiftDown = e.shiftKey;
+    lastPointerType = e.pointerType;
     const p = { x: e.clientX, y: e.clientY };
     const st = getPointer(e);
     st.hist = [{ ...p, t: e.timeStamp }];
-    cursor = e.pointerType === 'touch' ? null : p;
+    if (e.pointerType === 'touch') { touchDown(e, p, st); return; }
+    cursor = p;
 
     if (e.pointerType === 'mouse' && e.button === 2) { Extras.ripple(p); Presets.rightClick(e.timeStamp); return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!e.isPrimary) return;           // extra fingers only strum
-
-    if (e.pointerType === 'touch') {
-      // touch drags strum, so strings are placed by tapping
-      if (!placing && !dragging) {
-        const ep = Strings.nearestEndpoint(p, 18);
-        if (ep) { startDrag(ep, e); return; }
-      }
-      st.tap = { x: p.x, y: p.y, t: e.timeStamp };
-      // long press = ripple (the touch version of right-click)
-      clearTimeout(st.press);
-      st.press = setTimeout(() => { st.tap = null; Extras.ripple(p); }, 550);
-      return;
-    }
+    if (!e.isPrimary) return;
 
     if (placing) { finishPlacing(p); return; }
     const ep = Strings.nearestEndpoint(p, 12);
@@ -289,6 +338,8 @@
     let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
     if (!evs || !evs.length) evs = [e];
     const batch = { first: null };
+    // the finger drawing a new string doesn't strum
+    const drawing = placing && placing.touchDraw && placing.pointerId === e.pointerId;
 
     for (const ev of evs) {
       const p = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
@@ -296,16 +347,16 @@
       if (last && p.t <= last.t && p.x === last.x && p.y === last.y) continue;
       if (dragging && dragging.pointerId === e.pointerId) moveEndpoint(p);
       const prev = st.hist[st.hist.length - 1];
-      if (prev) strum(prev, p, st, batch);
+      if (prev && !drawing) strum(prev, p, st, batch);
       st.hist.push(p);
       if (e.pointerType === 'mouse') Presets.motion(p);
     }
-    if (st.press && st.tap && dist(st.tap, { x: e.clientX, y: e.clientY }) > 12) {
-      clearTimeout(st.press); st.press = 0;
-    }
+    const here = { x: e.clientX, y: e.clientY };
+    if (st.press && st.tap && dist(st.tap, here) > 12) { clearTimeout(st.press); st.press = 0; st.tap = null; }
+    if (multiTap && st.down && dist(st.down, here) > 20) multiTap = null;
     const tNow = evs[evs.length - 1].timeStamp;
     while (st.hist.length > 2 && tNow - st.hist[0].t > HIST_MS) st.hist.shift();
-    if (e.pointerType !== 'touch') cursor = { x: e.clientX, y: e.clientY };
+    if (e.pointerType !== 'touch' || drawing) cursor = here;
   });
 
   canvas.addEventListener('pointerup', e => {
@@ -320,10 +371,18 @@
     }
 
     if (e.pointerType === 'touch') {
+      Sound.init();                     // iOS sometimes only unlocks audio on touch end
+      activeTouches.delete(e.pointerId);
       if (st) clearTimeout(st.press);
-      if (st && st.tap && dist(st.tap, p) < 12 && e.timeStamp - st.tap.t < 350) {
-        if (placing) finishPlacing(p);
-        else placing = { a: p, pointerId: e.pointerId, downPos: p };
+      if (placing && placing.touchDraw && placing.pointerId === e.pointerId) {
+        finishPlacing(p);
+        cursor = null;
+      } else if (st && st.tap && dist(st.tap, p) < 12 && e.timeStamp - st.tap.t < 350) {
+        touchTap(p, e);
+      }
+      if (activeTouches.size === 0 && multiTap) {
+        if (e.timeStamp - multiTap.t < 500) { placing = null; UI.openSecrets(); }
+        multiTap = null;
       }
       pointers.delete(e.pointerId);
     }
@@ -331,6 +390,8 @@
 
   canvas.addEventListener('pointercancel', e => {
     if (dragging && dragging.pointerId === e.pointerId) endDrag();
+    if (placing && placing.touchDraw && placing.pointerId === e.pointerId) { placing = null; cursor = null; }
+    activeTouches.delete(e.pointerId);
     const st = pointers.get(e.pointerId);
     if (st) clearTimeout(st.press);
     pointers.delete(e.pointerId);
@@ -346,6 +407,7 @@
   });
 
   canvas.addEventListener('dblclick', e => {
+    if (lastPointerType === 'touch') return;   // touch double-taps are handled above
     const s = Strings.nearestString({ x: e.clientX, y: e.clientY }, 10);
     if (!s) return;
     placing = null;
@@ -368,11 +430,9 @@
     } else if (e.ctrlKey || e.metaKey || e.repeat) {
       return;
     } else if (k === 'c') {
-      if (Strings.list.length && !dragging) { pushUndo(); Strings.clear(); placing = null; }
+      clearAll();
     } else if (k === 's') {
-      Strings.setSnap(!Strings.snap);
-      snapEl.textContent = Strings.snap ? 'snap: pentatonic' : 'snap: off (free pitch)';
-      snapEl.classList.toggle('off', !Strings.snap);
+      toggleSnap();
     } else if (k === 'r' || k === 'p' || k === 'l') {
       Sound.init();   // a key press counts as a gesture, so extras can be heard
     }

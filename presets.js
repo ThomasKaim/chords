@@ -132,22 +132,46 @@ const Presets = (() => {
   function spawn(key) {
     const tune = TUNES[key];
     Sound.init();
-    const W = App.W, H = App.H;
+    const W = App.W;
+    let H = App.H;
     const rows = tune.rows.map(parseRow);
     const all = rows.flat();
     const lo = Math.min(...all.map(n => n.midi)), hi = Math.max(...all.map(n => n.midi));
+    const beatsOf = r => r.reduce((a, n) => a + n.dur, 0);
 
-    // Transpose by octaves: as low as fits vertically (longer strings sound
-    // richer), but never above E6.
-    let shift = 0, rowH = 0;
-    for (const k of [-12, 0, 12, 24]) {
-      shift = k;
-      rowH = lenOf(lo + k) + 44;
-      if (hi + k <= 88 && rowH * rows.length <= H * 0.88) break;
+    // Narrow screens (phones): wrap long rows at the note nearest their middle
+    // until strings are at least a finger apart.
+    const rowW = Math.min(W - (W < 600 ? 36 : 140), 1150);
+    const MIN_BEAT_PX = 34;
+    while (rowW / Math.max(...rows.map(beatsOf)) < MIN_BEAT_PX) {
+      let i = 0;
+      rows.forEach((r, j) => { if (beatsOf(r) > beatsOf(rows[i])) i = j; });
+      const r = rows[i];
+      if (r.length < 2) break;
+      const half = beatsOf(r) / 2;
+      let acc = 0, k = 0;
+      for (; k < r.length - 2; k++) { acc += r[k].dur; if (acc >= half) break; }
+      rows.splice(i, 1, r.slice(0, k + 1), r.slice(k + 1));
     }
 
-    const rowW = Math.min(W - 140, 1150);
-    const beats = rows.map(r => r.reduce((a, n) => a + n.dur, 0));
+    // Transpose by octaves: as low as fits vertically (longer strings sound
+    // richer), but never above E6 unless a small screen needs it.
+    // On touch screens, keep clear of the button bar along the bottom if the
+    // tune still fits that way; otherwise use the full height.
+    const fit = avail => {
+      for (const k of [-12, 0, 12, 24]) {
+        const rh = lenOf(lo + k) + 44;
+        if (hi + k <= (W < 600 ? 93 : 88) && rh * rows.length <= avail * 0.88) return { shift: k, rowH: rh };
+      }
+      return null;
+    };
+    const reserve = document.body.classList.contains('touch') ? 64 : 0;
+    let best = fit(H - reserve);
+    if (best) H -= reserve;
+    else best = fit(H) || { shift: 24, rowH: lenOf(lo + 24) + 44 };
+    const shift = best.shift, rowH = best.rowH;
+
+    const beats = rows.map(beatsOf);
     const beatPx = Math.min(70, rowW / Math.max(...beats));
     const beatMs = 60000 / tune.bpm;
     const top = (H - rowH * rows.length) / 2;
@@ -386,5 +410,5 @@ const Presets = (() => {
   }
   function motionReset() { gLast = null; gHeading = null; }
 
-  return { key, motion, motionReset, rightClick, onUserPluck, update, drawBehind, drawFront, TUNES };
+  return { key, motion, motionReset, rightClick, onUserPluck, update, drawBehind, drawFront, spawn, TUNES };
 })();

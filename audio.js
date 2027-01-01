@@ -33,10 +33,19 @@ const Sound = (() => {
   }
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    // iOS: also 'interrupted' after a call or when the app was in the background
+    if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
+    // iOS: play through the ringer/silent switch like a music app would
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
     ctx = new AC({ latencyHint: 'interactive' });
+    // iOS: starting a silent buffer inside the gesture fully unlocks audio
+    const unlock = ctx.createBufferSource();
+    unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    unlock.connect(ctx.destination);
+    unlock.start(0);
+    ctx.resume();
 
     const clip = ctx.createWaveShaper();
     clip.curve = softClipCurve();
@@ -70,7 +79,7 @@ const Sound = (() => {
   // freq Hz, vel 0..1, pos 0..1 along the string, pan -1..1, delay seconds
   function pluck(freq, vel, pos, pan, delay = 0) {
     if (!ctx) return;
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') ctx.resume();
     const sr = ctx.sampleRate;
 
     // Loop delay is N + 1 samples (the 3-tap filter below adds exactly one).

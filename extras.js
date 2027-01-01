@@ -332,5 +332,5 @@ const Extras = (() => {
     '    after a tune plays, it\'s your turn. Enter hears it again.',
     'color:#8cf;font-weight:600', 'color:#9aa3b8');
 
-  return { key, ripple, onUserPluck, update, drawBehind, drawFront };
+  return { key, ripple, onUserPluck, update, drawBehind, drawFront, harp };
 })();

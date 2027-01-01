@@ -2,6 +2,7 @@
 
 const Render = (() => {
   const SEG = 48;
+  const lowPower = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const particles = [];
   const col = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
 
@@ -67,7 +68,8 @@ const Render = (() => {
     g.lineWidth = s.width;
     g.globalAlpha = Math.min(1, 0.42 + 0.5 * e + (emphasis ? 0.25 : 0));
     g.shadowColor = c;
-    g.shadowBlur = 3 + 12 * e;
+    // shadowBlur is costly on phones: skip it for strings that aren't ringing
+    g.shadowBlur = lowPower && e < 0.01 ? 0 : 3 + 12 * e;
     g.stroke();
 
     // hot core while vibrating

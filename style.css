@@ -4,27 +4,38 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;              /* no pull-to-refresh or bounce */
   background: #07080c;
   background-image: radial-gradient(ellipse at 50% 40%, #0f1119 0%, #07080c 70%);
   color: #cfd3e0;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;            /* no iOS long-press menu */
+  -webkit-tap-highlight-color: transparent;
 }
 
 #stage {
   position: fixed;
   inset: 0;
+  width: 100%;      /* without these a canvas shows at its pixel size (×devicePixelRatio) */
+  height: 100%;
   display: block;
   cursor: crosshair;
   touch-action: none;
 }
+
+/* keyboard vs touch copy */
+body:not(.touch) .touch-only,
+body.touch .kbd-only { display: none !important; }
 
 #hint {
   position: fixed;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 90vw;
   text-align: center;
   font-size: 15px;
   letter-spacing: 0.04em;
@@ -32,7 +43,7 @@ html, body {
   pointer-events: none;
   transition: opacity 0.6s ease;
 }
-#hint span {
+#hint small {
   display: block;
   margin-top: 6px;
   font-size: 12px;
@@ -42,14 +53,15 @@ html, body {
 
 #hud {
   position: fixed;
-  left: 16px;
-  bottom: 14px;
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(14px + env(safe-area-inset-bottom));
   right: 16px;
   font-size: 11.5px;
   color: rgba(220, 226, 255, 0.32);
   pointer-events: none;
   line-height: 1.9;
 }
+body.touch #hud { right: 160px; line-height: 1.5; }
 #hud .sep { margin: 0 6px; opacity: 0.6; }
 #hud kbd {
   font: inherit;
@@ -61,19 +73,93 @@ html, body {
   color: rgba(220, 226, 255, 0.5);
 }
 #hud kbd:first-of-type { margin-left: 0; }
+
 #toast {
   position: fixed;
   left: 50%;
-  top: 22px;
+  top: calc(22px + env(safe-area-inset-top));
   transform: translate(-50%, -6px);
   font-size: 12px;
   letter-spacing: 0.08em;
   color: rgba(220, 226, 255, 0.6);
   pointer-events: none;
   opacity: 0;
+  white-space: nowrap;
   transition: opacity 0.4s ease, transform 0.4s ease;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 #snap { color: rgba(140, 220, 255, 0.6); }
 #snap.off { color: rgba(255, 190, 140, 0.6); }
+
+/* ── touch bar ── */
+#touchbar {
+  display: none;
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  gap: 10px;
+}
+body.touch #touchbar { display: flex; }
+#touchbar button {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(220, 226, 255, 0.16);
+  background: rgba(14, 16, 24, 0.6);
+  color: rgba(220, 226, 255, 0.6);
+  font: 17px/1 ui-sans-serif, system-ui, sans-serif;
+  padding: 0;
+  touch-action: manipulation;
+}
+#touchbar button:active { background: rgba(40, 46, 66, 0.8); }
+#tb-snap { color: rgba(140, 220, 255, 0.85); border-color: rgba(140, 220, 255, 0.3); }
+#tb-snap.off { color: rgba(255, 190, 140, 0.85); border-color: rgba(255, 190, 140, 0.3); }
+
+/* ── secrets panel ── */
+#secrets {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.25s ease;
+  z-index: 10;
+}
+#secrets[hidden] { display: none; }
+#secrets.open { background: rgba(0, 0, 0, 0.35); }
+#secrets .sheet {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: min(560px, 100%);
+  max-height: 70vh;
+  overflow-y: auto;
+  transform: translate(-50%, 100%);
+  transition: transform 0.25s ease;
+  padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+  background: rgba(12, 14, 22, 0.94);
+  border: 1px solid rgba(220, 226, 255, 0.1);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+#secrets.open .sheet { transform: translate(-50%, 0); }
+#secrets .sect {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(220, 226, 255, 0.32);
+  margin: 4px 4px 8px;
+}
+#secrets .chips { margin-bottom: 12px; }
+#secrets .chip {
+  margin: 4px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(140, 220, 255, 0.22);
+  background: transparent;
+  color: rgba(220, 226, 255, 0.78);
+  font: 13px ui-sans-serif, system-ui, sans-serif;
+  touch-action: manipulation;
+}
+#secrets .chip:active { background: rgba(140, 220, 255, 0.12); }
