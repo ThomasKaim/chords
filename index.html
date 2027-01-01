@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Strings</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="hint">
+    click two points to stretch a string
+    <span>then sweep across it to strum</span>
+  </div>
+
+  <div id="hud">
+    <span id="snap">snap: pentatonic</span>
+    <span class="sep">·</span>
+    <kbd>S</kbd> snap
+    <kbd>Z</kbd> undo
+    <kbd>C</kbd> clear
+    <kbd>Esc</kbd> cancel
+    <kbd>Shift</kbd> angle snap
+    <span class="sep">·</span>
+    drag an end to retune · double-click a string to delete
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- the HUD doesn't list everything. the console knows more. -->
+  <script src="strings.js"></script>
+  <script src="audio.js"></script>
+  <script src="render.js"></script>
+  <script src="extras.js"></script>
+  <script src="presets.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
