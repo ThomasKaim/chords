@@ -16,6 +16,10 @@
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth; H = window.innerHeight;
+    // Set the display size here too, not only in CSS: if the canvas ever shows
+    // at its pixel size (W × dpr), drawing drifts right/down from the finger.
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -8,7 +8,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Strings</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <canvas id="stage"></canvas>
@@ -53,12 +53,13 @@
   <div id="toast"></div>
 
   <!-- the HUD doesn't list everything. the console knows more. -->
-  <script src="strings.js"></script>
-  <script src="audio.js"></script>
-  <script src="render.js"></script>
-  <script src="extras.js"></script>
-  <script src="presets.js"></script>
-  <script src="main.js"></script>
-  <script src="ui.js"></script>
+  <!-- ?v=N on the files below busts phone caches: bump it on every deploy -->
+  <script src="strings.js?v=3"></script>
+  <script src="audio.js?v=3"></script>
+  <script src="render.js?v=3"></script>
+  <script src="extras.js?v=3"></script>
+  <script src="presets.js?v=3"></script>
+  <script src="main.js?v=3"></script>
+  <script src="ui.js?v=3"></script>
 </body>
 </html>

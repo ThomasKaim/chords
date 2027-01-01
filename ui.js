@@ -6,7 +6,11 @@ const UI = (() => {
   const panel = document.getElementById('secrets');
   const snapBtn = document.getElementById('tb-snap');
 
-  function enableTouch() { document.body.classList.add('touch'); }
+  function enableTouch() {
+    document.body.classList.add('touch');
+    // keyboard shortcuts mean nothing on a phone: hide them even if CSS is stale
+    for (const el of document.querySelectorAll('.kbd-only')) el.style.display = 'none';
+  }
   if (window.matchMedia && matchMedia('(pointer: coarse)').matches) enableTouch();
   window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') enableTouch(); }, true);
 

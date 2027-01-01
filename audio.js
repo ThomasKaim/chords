@@ -32,26 +32,78 @@ const Sound = (() => {
     return c;
   }
 
+  // ── unlocking audio on phones ──
+  // Browsers only start audio inside certain gestures (a tap's *end*, a click,
+  // a key press; a touch's start doesn't count). And on iPhones without the
+  // audioSession API the ringer/silent switch mutes Web Audio unless an HTML
+  // <audio> element is playing, so we loop a silent one.
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let silentEl = null;
+
+  function silentWavUrl() {
+    const n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE');
+    str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);   // 8-bit silence
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+
+  function unlock() {
+    init();
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      try { ctx.resume(); } catch (_) {}
+      try {                                   // a silent buffer inside the gesture
+        const s = ctx.createBufferSource();
+        s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        s.connect(ctx.destination);
+        s.start(0);
+      } catch (_) {}
+    }
+    if (isIOS && !navigator.audioSession) {
+      if (!silentEl) {
+        silentEl = document.createElement('audio');
+        silentEl.src = silentWavUrl();
+        silentEl.loop = true;
+        silentEl.setAttribute('playsinline', '');
+        silentEl.setAttribute('x-webkit-airplay', 'deny');
+      }
+      if (silentEl.paused && document.visibilityState === 'visible') {
+        const p = silentEl.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+  }
+
+  for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(type, unlock, { capture: true, passive: true });
+  }
+  // don't leave the silent track "playing" (and on the lock screen) in the background
+  document.addEventListener('visibilitychange', () => {
+    if (silentEl && document.visibilityState !== 'visible') silentEl.pause();
+  });
+
   function init() {
     // iOS: also 'interrupted' after a call or when the app was in the background
-    if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) {} } return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    // iOS: play through the ringer/silent switch like a music app would
+    // iOS 17+: play through the ringer/silent switch like a music app would
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
-    ctx = new AC({ latencyHint: 'interactive' });
-    // iOS: starting a silent buffer inside the gesture fully unlocks audio
-    const unlock = ctx.createBufferSource();
-    unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    unlock.connect(ctx.destination);
-    unlock.start(0);
-    ctx.resume();
+    try { ctx = new AC({ latencyHint: 'interactive' }); } catch (_) { ctx = new AC(); }
 
+    // Note: no connect() chaining below. Older Safari returns undefined from
+    // connect(), which would throw and silently leave the app with no sound.
     const clip = ctx.createWaveShaper();
     clip.curve = softClipCurve();
     const out = ctx.createGain();
     out.gain.value = 0.9;
-    clip.connect(out).connect(ctx.destination);
+    clip.connect(out);
+    out.connect(ctx.destination);
 
     const pre = ctx.createGain();
     pre.gain.value = 0.8;
@@ -73,7 +125,9 @@ const Sound = (() => {
     wet.gain.value = 0.32;
 
     tone.connect(pre);
-    tone.connect(verb).connect(wet).connect(pre);
+    tone.connect(verb);
+    verb.connect(wet);
+    wet.connect(pre);
   }
 
   // freq Hz, vel 0..1, pos 0..1 along the string, pan -1..1, delay seconds
@@ -135,13 +189,15 @@ const Sound = (() => {
     const g = ctx.createGain();
     g.gain.value = 0.75 * (0.08 + 0.92 * Math.pow(vel, 1.3));
 
-    let node = src.connect(g);
+    src.connect(g);
     if (ctx.createStereoPanner) {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, pan));
-      node = node.connect(p);
+      g.connect(p);
+      p.connect(bus);
+    } else {
+      g.connect(bus);
     }
-    node.connect(bus);
 
     src.start(delay > 0 ? ctx.currentTime + delay : 0);
 
@@ -157,5 +213,8 @@ const Sound = (() => {
     }
   }
 
-  return { init, pluck };
+  return {
+    init: unlock, pluck,
+    get status() { return { ctx: ctx ? ctx.state : 'none', silentTrack: silentEl ? !silentEl.paused : null }; },
+  };
 })();
